@@ -133,6 +133,35 @@ write_files:
         apiGroup: rbac.authorization.k8s.io
       RBAC
 
+      # correzione reattiva: il workflow-master degli edge legge la CPU di cloud-node
+      # dal suo Prometheus attraverso il proxy dell'API server
+      cat <<'RBAC_PROM' | kubectl apply -f -
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: Role
+      metadata:
+        name: workflow-master-prometheus-reader
+        namespace: monitoring
+      rules:
+        - apiGroups: [""]
+          resources: ["services/proxy"]
+          resourceNames: ["kube-prometheus-stack-prometheus", "kube-prometheus-stack-prometheus:9090"]
+          verbs: ["get"]
+      ---
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: RoleBinding
+      metadata:
+        name: workflow-master-prometheus-reader
+        namespace: monitoring
+      subjects:
+        - kind: ServiceAccount
+          name: workflow-master-remote-writer
+          namespace: prism-system
+      roleRef:
+        kind: Role
+        name: workflow-master-prometheus-reader
+        apiGroup: rbac.authorization.k8s.io
+      RBAC_PROM
+
       # knative service
       cat <<'RBAC_KNATIVE' | kubectl apply -f -
       apiVersion: rbac.authorization.k8s.io/v1
