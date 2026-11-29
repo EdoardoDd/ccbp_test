@@ -36,7 +36,10 @@ write_files:
       helm repo update
       kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
       helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
-        -n monitoring --set grafana.adminPassword=prism-admin
+        -n monitoring --set grafana.adminPassword=prism-admin \
+        --set kubelet.serviceMonitor.interval=10s \
+        --set prometheus-node-exporter.prometheus.monitor.interval=10s \
+        --set kube-state-metrics.prometheus.monitor.interval=10s
 
       # traefik (Ingress/Routing Service)
       # client-facing + interno
@@ -91,7 +94,7 @@ write_files:
         podMetricsEndpoints:
           - port: http-usermetric
             path: /metrics
-            interval: 15s
+            interval: 10s
       PODMONITOR
 
       # provisioning della credenziale di scrittura remota 
@@ -133,8 +136,8 @@ write_files:
         apiGroup: rbac.authorization.k8s.io
       RBAC
 
-      # correzione reattiva: il workflow-master degli edge legge la CPU di cloud-node
-      # dal suo Prometheus attraverso il proxy dell'API server
+      # correzione reattiva: il workflow-master degli edge legge la CPU (e la memoria) di
+      # cloud-node dal suo Prometheus attraverso il proxy dell'API server
       cat <<'RBAC_PROM' | kubectl apply -f -
       apiVersion: rbac.authorization.k8s.io/v1
       kind: Role
