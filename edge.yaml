@@ -17,13 +17,14 @@ write_files:
 
       # riserva di risorse per k3s e per il sistema, scritta PRIMA di installare k3s (la legge al primo
       # avvio). Senza, i componenti di sistema sono BestEffort e sotto carico le funzioni li affamano
-      # (07/12: e1/e4 senza metriche, edge-node-5 in OOM). eviction-hard sostituisce l'elenco di default
-      # di k3s: le soglie del disco (5%) vanno ripetute, altrimenti l'eviction per disco pieno si spegne.
-      # Nodi gia' installati: protezione-nodi.sh (stesso contenuto).
-      mkdir -p /etc/rancher/k3s
-      cat <<'K3SCONF' > /etc/rancher/k3s/config.yaml
+      # (07/12: e1/e4 senza metriche, edge-node-5 in OOM). Drop-in con "kubelet-arg+": si aggiunge a un
+      # eventuale config.yaml invece di sostituirlo. eviction-hard sostituisce l'elenco di default di k3s:
+      # le soglie del disco (5%) vanno ripetute. Nodi gia' installati: protezione-nodi.sh (stesso file).
+      mkdir -p /etc/rancher/k3s/config.yaml.d
+      cat <<'K3SCONF' > /etc/rancher/k3s/config.yaml.d/50-prism-riserva.yaml
       # PRISM: riserva di risorse per k3s e sistema (edge.yaml, cloud.yaml, protezione-nodi.sh)
-      kubelet-arg:
+      # "kubelet-arg+" si aggiunge agli argomenti di config.yaml invece di sostituirli
+      kubelet-arg+:
         - "system-reserved=cpu=250m,memory=1Gi"
         - "kube-reserved=cpu=250m,memory=1Gi"
         - "eviction-hard=memory.available<500Mi,nodefs.available<5%,imagefs.available<5%"
