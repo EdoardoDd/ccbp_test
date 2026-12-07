@@ -52,8 +52,11 @@ write_files:
       kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
       # Prometheus con requests/limits (esce da BestEffort) e retention 2h: /summary e il cloud
       # controller usano al massimo finestre di 1h (servedRequestsTotal, lastRequestAgeSeconds).
+      # grafana e alertmanager spenti sugli edge (~560 MiB): grafana solo su cloud-node, gli alert non si usano
       helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
-        -n monitoring --set grafana.adminPassword=prism-admin \
+        -n monitoring \
+        --set grafana.enabled=false \
+        --set alertmanager.enabled=false \
         --set kubelet.serviceMonitor.interval=10s \
         --set prometheus-node-exporter.prometheus.monitor.interval=10s \
         --set kube-state-metrics.prometheus.monitor.interval=10s \
