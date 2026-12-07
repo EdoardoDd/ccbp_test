@@ -74,12 +74,18 @@ write_files:
       helm repo update
       kubectl create namespace prism-system --dry-run=client -o yaml | kubectl apply -f -
 
+      # chart pinned: from chart 41 the log keys are accessLog/log (not logs.*), and chart 42
+      # needs a newer Kubernetes
       cat <<'VALUES' > /tmp/traefik-prism-values.yaml
       additionalArguments:
         - "--providers.kubernetescrd.allowCrossNamespace=true"
       ports:
         web:
           nodePort: 30080
+          # cap on the requests in flight per function (manifests/middleware-inflight.yaml)
+          http:
+            middlewares:
+              - prism-system-prism-inflight@kubernetescrd
         websecure:
           nodePort: 30443
         internal:
@@ -96,8 +102,24 @@ write_files:
               release: kube-prometheus-stack
           addRoutersLabels: true
           addServicesLabels: true
+      # access log in JSON (used by test/script/verifica-percorso.sh)
+      accessLog:
+        enabled: true
+        format: json
+      # requests: Burstable, so under contention Traefik gets CPU before the functions.
+      # memory limit: if Traefik grows (requests waiting) it is restarted alone, the node
+      # does not freeze. GOMEMLIMIT makes the Go GC work harder before reaching the limit.
+      resources:
+        requests:
+          cpu: 500m
+          memory: 256Mi
+        limits:
+          memory: 1Gi
+      env:
+        - name: GOMEMLIMIT
+          value: "800MiB"
       VALUES
-      helm upgrade --install traefik-prism traefik/traefik -n prism-system -f /tmp/traefik-prism-values.yaml
+      helm upgrade --install traefik-prism traefik/traefik --version 41.6.0 -n prism-system -f /tmp/traefik-prism-values.yaml
 
       # provisioning della credenziale di scrittura remota
       cat <<'RBAC' | kubectl apply -f -
@@ -203,6 +225,8 @@ write_files:
       kubectl apply -f manifests/rbac-summary-proxy.yaml
       kubectl apply -f manifests/rbac-cleanup.yaml
       kubectl apply -f manifests/rbac-correction.yaml
+      kubectl apply -f manifests/rbac-datapath.yaml
+      kubectl apply -f manifests/middleware-inflight.yaml
       kubectl apply -f manifests/crds/prism-routingpolicy-crd.yaml
       kubectl apply -f manifests/crds/prism-masterassignment-crd.yaml
 
