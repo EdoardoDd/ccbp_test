@@ -72,6 +72,8 @@ write_files:
       helm repo update
       kubectl create namespace prism-system --dry-run=client -o yaml | kubectl apply -f -
 
+      # chart pinned to the version installed on cloud-node (from chart 41 the log keys are
+      # accessLog/log, and chart 42 needs a newer Kubernetes)
       cat <<'VALUES' > /tmp/traefik-prism-values.yaml
       additionalArguments:
         - "--providers.kubernetescrd.allowCrossNamespace=true"
@@ -94,8 +96,20 @@ write_files:
               release: kube-prometheus-stack
           addRoutersLabels: true
           addServicesLabels: true
+      # same resources as on the edges: Burstable, so under contention Traefik gets CPU before
+      # the functions; memory limit so that a growing Traefik is restarted alone.
+      # No cap on requests in flight: cloud-node is only a destination (traffic on 30090).
+      resources:
+        requests:
+          cpu: 500m
+          memory: 256Mi
+        limits:
+          memory: 1Gi
+      env:
+        - name: GOMEMLIMIT
+          value: "800MiB"
       VALUES
-      helm upgrade --install traefik-prism traefik/traefik -n prism-system -f /tmp/traefik-prism-values.yaml
+      helm upgrade --install traefik-prism traefik/traefik --version 41.6.1 -n prism-system -f /tmp/traefik-prism-values.yaml
 
       # metriche del queue-proxy di Knative (richieste servite e latenze per funzione),
       # lette dal Cloud Controller per il sito cloud-node. Inline perche' cloud-node
