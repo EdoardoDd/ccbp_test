@@ -15,6 +15,20 @@ write_files:
       #!/usr/bin/env bash
       set -euo pipefail
 
+      # riserva di risorse per k3s e per il sistema, scritta PRIMA di installare k3s (la legge al primo
+      # avvio). Senza, i componenti di sistema sono BestEffort e sotto carico le funzioni li affamano
+      # (07/12: e1/e4 senza metriche, edge-node-5 in OOM). eviction-hard sostituisce l'elenco di default
+      # di k3s: le soglie del disco (5%) vanno ripetute, altrimenti l'eviction per disco pieno si spegne.
+      # Nodi gia' installati: protezione-nodi.sh (stesso contenuto).
+      mkdir -p /etc/rancher/k3s
+      cat <<'K3SCONF' > /etc/rancher/k3s/config.yaml
+      # PRISM: riserva di risorse per k3s e sistema (edge.yaml, cloud.yaml, protezione-nodi.sh)
+      kubelet-arg:
+        - "system-reserved=cpu=250m,memory=1Gi"
+        - "kube-reserved=cpu=250m,memory=1Gi"
+        - "eviction-hard=memory.available<500Mi,nodefs.available<5%,imagefs.available<5%"
+      K3SCONF
+
       curl -sfL https://get.k3s.io | \
         INSTALL_K3S_EXEC="--disable traefik --disable servicelb --node-label node-role=cloud --write-kubeconfig-mode 644" \
         sh -s -
@@ -24,7 +38,7 @@ write_files:
 
       export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 
-      # knative serving + kourier 
+      # knative serving + kourier
       kubectl apply -f https://github.com/knative/serving/releases/download/knative-v1.15.0/serving-crds.yaml
       kubectl apply -f https://github.com/knative/serving/releases/download/knative-v1.15.0/serving-core.yaml
       kubectl apply -f https://github.com/knative/net-kourier/releases/download/knative-v1.15.0/kourier.yaml
@@ -35,11 +49,21 @@ write_files:
       helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
       helm repo update
       kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
+      # Prometheus con requests/limits (esce da BestEffort) e retention 2h: /summary e il cloud
+      # controller usano al massimo finestre di 1h (servedRequestsTotal, lastRequestAgeSeconds).
       helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
         -n monitoring --set grafana.adminPassword=prism-admin \
         --set kubelet.serviceMonitor.interval=10s \
         --set prometheus-node-exporter.prometheus.monitor.interval=10s \
-        --set kube-state-metrics.prometheus.monitor.interval=10s
+        --set kube-state-metrics.prometheus.monitor.interval=10s \
+        --set prometheus.prometheusSpec.retention=2h \
+        --set prometheus.prometheusSpec.resources.requests.cpu=200m \
+        --set prometheus.prometheusSpec.resources.requests.memory=512Mi \
+        --set prometheus.prometheusSpec.resources.limits.memory=1Gi \
+        --set prometheus-node-exporter.resources.requests.cpu=50m \
+        --set prometheus-node-exporter.resources.requests.memory=32Mi \
+        --set kube-state-metrics.resources.requests.cpu=20m \
+        --set kube-state-metrics.resources.requests.memory=64Mi
 
       # traefik (Ingress/Routing Service)
       # client-facing + interno
@@ -97,7 +121,7 @@ write_files:
             interval: 10s
       PODMONITOR
 
-      # provisioning della credenziale di scrittura remota 
+      # provisioning della credenziale di scrittura remota
       cat <<'RBAC' | kubectl apply -f -
       apiVersion: v1
       kind: ServiceAccount
@@ -220,7 +244,7 @@ write_files:
       KUBECONFIG
       chmod 600 /etc/prism/self-remote-writer-kubeconfig.yaml
 
-      # function-installer 
+      # function-installer
       git clone --depth 1 https://${GIT_TOKEN}@github.com/EdoardoDd/function_installer_test /function-installer
       cd /function-installer
 
