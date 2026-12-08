@@ -260,12 +260,27 @@ write_files:
       chmod 600 /etc/prism/self-remote-writer-kubeconfig.yaml
 
       # function-installer
-      git clone --depth 1 https://${GIT_TOKEN}@github.com/EdoardoDd/function_installer_test /function-installer
-      cd /function-installer
+      # repo SOLAR (privato): il token passa in un header, non nell'URL, cosi' non resta in .git/config
+      git -c http.extraHeader="Authorization: Basic $(printf 'x-access-token:%s' "${GIT_TOKEN}" | base64 -w0)" \
+        clone --depth 1 https://github.com/EdoardoDd/solar /opt/solar
+      cd /opt/solar/function-installer
 
       kubectl apply -f rbac.yaml
       kubectl apply -f crds/prism-functiondeployment-crd.yaml
       kubectl apply -f deployment.yaml
+
+      # correzione reattiva dei master: lettura del Prometheus di cloud-node via proxy dell'API server
+      kubectl apply -f /opt/solar/workflow-master/manifests/rbac-prometheus-reader.yaml
+
+      # cloud controller (policy-distributor e prism-cloud-controller) e permessi del Job di inferenza.
+      # Restano a mano: ConfigMap dei modelli (prism-model, prism-model-routing), PRISM_JOB_IMAGE
+      # e le variabili cambiate con "kubectl set env" (README di cloud-controller e inference-job).
+      cd /opt/solar/cloud-controller
+      kubectl apply -f crds/
+      kubectl apply -f rbac.yaml -f deployment.yaml
+      kubectl apply -f controller/rbac.yaml -f controller/latency-configmap.yaml -f controller/deployment.yaml
+      cd /opt/solar/inference-job
+      kubectl apply -f deploy/rbac.yaml -f deploy/inference-config.yaml
 
 
 

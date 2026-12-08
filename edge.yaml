@@ -216,9 +216,10 @@ write_files:
       chmod 600 /etc/prism/self-remote-writer-kubeconfig.yaml
 
       # workflow master
-      git clone --depth 1 https://${GIT_TOKEN}@github.com/EdoardoDd/workflow_master_test /workflow-master
-      # svn export https://github.com/EdoardoDd/prism_serverless/trunk/workflow-master /workflow-master
-      cd /workflow-master
+      # repo SOLAR (privato): il token passa in un header, non nell'URL, cosi' non resta in .git/config
+      git -c http.extraHeader="Authorization: Basic $(printf 'x-access-token:%s' "${GIT_TOKEN}" | base64 -w0)" \
+        clone --depth 1 https://github.com/EdoardoDd/solar /opt/solar
+      cd /opt/solar/workflow-master
 
       kubectl apply -f manifests/rbac.yaml
       kubectl apply -f manifests/podmonitor-queue-proxy.yaml
