@@ -30,7 +30,9 @@ write_files:
         - "eviction-hard=memory.available<500Mi,nodefs.available<5%,imagefs.available<5%"
       K3SCONF
 
+      # versione fissa: tutte le VM del testbed con lo stesso k3s
       curl -sfL https://get.k3s.io | \
+        INSTALL_K3S_VERSION="v1.36.4+k3s1" \
         INSTALL_K3S_EXEC="--disable traefik --disable servicelb --node-label node-role=edge --node-label prism/site=${PRISM_SITE} --write-kubeconfig-mode 644" \
         sh -s -
 
@@ -134,16 +136,13 @@ write_files:
       metadata:
         name: workflow-master-remote-writer
         namespace: prism-system
+      # da remoto (function-installer sul cloud) servono solo le IngressRoute <fn>-local e
+      # <fn>-internal; TraefikService, Service ed EndpointSlice li scrive ogni workflow-master
+      # sul proprio cluster con il proprio ServiceAccount (percorso via master, dal 06/12)
       rules:
         - apiGroups: ["traefik.io"]
-          resources: ["ingressroutes", "traefikservices"]
+          resources: ["ingressroutes"]
           verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-        - apiGroups: [""]
-          resources: ["services"]
-          verbs: ["get", "list", "watch", "create", "update", "patch"]
-        - apiGroups: ["discovery.k8s.io"]
-          resources: ["endpointslices"]
-          verbs: ["get", "list", "watch", "create", "update", "patch"]
       ---
       apiVersion: rbac.authorization.k8s.io/v1
       kind: RoleBinding
@@ -235,6 +234,9 @@ write_files:
       export PRISM_SITE="${PRISM_SITE}"
       envsubst < manifests/deployment.yaml | kubectl apply -f -
       kubectl apply -f manifests/service-workflow-master.yaml
+
+      # permessi del policy-distributor (sul cloud) su PRP, PMA e lettura del workflow-master
+      kubectl apply -f /opt/solar/cloud-controller/remote-rbac.yaml
 
 runcmd:
   - /usr/local/bin/prism-bootstrap-edge.sh
